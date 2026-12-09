@@ -1,19 +1,20 @@
 import { useEffect } from 'react';
+import { useAppDispatch } from 'src/commons/hooks/useAppDispatch';
+import { useAppSelector } from 'src/commons/hooks/useAppSelector';
 
-import { useAppDispatch, useAppSelector } from '../../commons/utils/Hooks';
-import { selectConductorEnable } from '../conductor/flagConductorEnable';
+import type { Library } from '../../commons/assessment/AssessmentTypes';
 import type { GradingQuery } from '../grading/GradingTypes';
-import { deriveLanguageFromChapter } from './chapterLanguage';
 import LanguageDirectoryActions from './LanguageDirectoryActions';
+import { resolveLibraryLanguage } from './libraryLanguage';
 
 /**
- * The chapter of a graded submission: that of its first programming question (a submission does not
- * mix chapters), or `undefined` if it has none.
+ * The library of a graded submission: that of its first programming question (a submission does not
+ * mix languages), or `undefined` if it has none.
  */
-export function gradingChapter(grading: GradingQuery | undefined): number | undefined {
+export function gradingLibrary(grading: GradingQuery | undefined): Library | undefined {
   return grading?.answers
-    .map(answer => ('library' in answer.question ? answer.question.library?.chapter : undefined))
-    .find(chapter => chapter !== undefined);
+    .map(answer => ('library' in answer.question ? answer.question.library : undefined))
+    .find(library => library !== undefined);
 }
 
 /**
@@ -23,25 +24,30 @@ export function gradingChapter(grading: GradingQuery | undefined): number | unde
  * testCaseLanguage.ts), not whatever was selected last.
  *
  * It follows the submission that is shown, cached or freshly fetched, so a slow or failed refresh,
- * or a response that arrives late, cannot leave another language selected. Without Conductor, or
- * for a submission without a programming question, the selection is left alone.
+ * or a response that arrives late, cannot leave another language selected. For a submission
+ * without a programming question, the selection is left alone.
  */
 export function useSelectGradingLanguage(grading: GradingQuery | undefined): void {
   const dispatch = useAppDispatch();
-  const conductorEnabled = useAppSelector(selectConductorEnable);
   const languages = useAppSelector(state => state.languageDirectory.languages);
-  const chapter = gradingChapter(grading);
+  const library = gradingLibrary(grading);
+  // primitives, so that the effect runs when the language changes, not when the response object does
+  const { chapter, language, evaluator } = library ?? {};
 
   useEffect(() => {
-    if (!conductorEnabled || chapter === undefined) {
+    if (chapter === undefined) {
       return;
     }
-    const derived = deriveLanguageFromChapter(languages, chapter);
+    const derived = resolveLibraryLanguage(languages, {
+      chapter,
+      language,
+      evaluator,
+    });
     if (!derived) {
       dispatch(LanguageDirectoryActions.clearSelectedLanguage());
       return;
     }
     dispatch(LanguageDirectoryActions.setSelectedLanguage(derived.languageId));
     dispatch(LanguageDirectoryActions.setSelectedEvaluator(derived.evaluatorId));
-  }, [dispatch, conductorEnabled, languages, chapter]);
+  }, [dispatch, languages, chapter, language, evaluator]);
 }
